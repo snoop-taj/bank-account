@@ -1,0 +1,169 @@
+version: "3.3"
+services:
+  postgresql:
+    image: postgres:latest
+    container_name: postgresql
+    expose:
+      - "5432"
+    ports:
+      - "5432:5432"
+    restart: always
+    environment:
+      - POSTGRES_USER=postgres
+      - POSTGRES_PASSWORD=postgres
+      - POSTGRES_DB=bank_accounts
+      - POSTGRES_HOST=5432
+    command: -p 5432
+    depends_on:
+      - spark-master
+      - spark-worker-a
+    networks:
+      - spark
+
+  spark-master:
+    container_name: spark-master
+    build: ./docker/spark
+    environment:
+      - SPARK_LOCAL_IP=spark-master
+      - SPARK_WORKLOAD=master
+    ports:
+      - '9091:8080'
+      - '7077:7077'
+    networks:
+      - spark
+
+  spark-worker-a:
+    container_name: worker-a
+    build: ./docker/spark
+    environment:
+      - SPARK_MASTER=spark://spark-master:7077
+      - SPARK_WORKLOAD=worker
+      - SPARK_LOCAL_IP=spark-worker-a
+    ports:
+      - '9092:8080'
+    depends_on:
+      - spark-master
+    networks:
+      - spark
+
+  namenode:
+    image: bde2020/hadoop-namenode:2.0.0-hadoop3.2.1-java8
+    container_name: namenode
+    restart: always
+    environment:
+      - CLUSTER_NAME=test
+      - CORE_CONF_fs_defaultFS=hdfs://namenode:9000
+    ports:
+      - '9870:9870'
+      - '9000:9000'
+    volumes:
+      - hadoop_namenode:/hadoop/dfs/name
+    env_file:
+      - ./docker/hadoop/hadoop.env
+    networks:
+      - spark
+
+  datanode:
+    image: bde2020/hadoop-datanode:2.0.0-hadoop3.2.1-java8
+    container_name: datanode
+    restart: always
+    environment:
+      SERVICE_PRECONDITION: "namenode:9870"
+      CORE_CONF_fs_defaultFS: hdfs://namenode:9000
+    ports:
+      - "9864:9864"
+    volumes:
+      - hadoop_datanode:/hadoop/dfs/data
+    env_file:
+      - ./docker/hadoop/hadoop.env
+    networks:
+      - spark
+
+  resourcemanager:
+    image: bde2020/hadoop-resourcemanager:2.0.0-hadoop3.2.1-java8
+    container_name: resourcemanager
+    restart: always
+    environment:
+      SERVICE_PRECONDITION: "namenode:9000 namenode:9870 datanode:9864"
+    ports:
+      - "8089:8088"
+    env_file:
+      - ./docker/hadoop/hadoop.env
+    networks:
+      - spark
+
+  nodemanager1:
+    image: bde2020/hadoop-nodemanager:2.0.0-hadoop3.2.1-java8
+    container_name: nodemanager
+    restart: always
+    environment:
+      SERVICE_PRECONDITION: "namenode:9000 namenode:9870 datanode:9864 resourcemanager:8088"
+    ports:
+      - "8043:8042"
+    env_file:
+      - ./docker/hadoop/hadoop.env
+    networks:
+      - spark
+
+  historyserver:
+    image: bde2020/hadoop-historyserver:2.0.0-hadoop3.2.1-java8
+    container_name: historyserver
+    restart: always
+    environment:
+      SERVICE_PRECONDITION: "namenode:9000 namenode:9870 datanode:9864 resourcemanager:8088"
+    ports:
+      - "8189:8188"
+    volumes:
+      - hadoop_historyserver:/hadoop/yarn/timeline
+    env_file:
+      - ./docker/hadoop/hadoop.env
+    networks:
+      - spark
+
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: prometheus
+    ports:
+      - "9090:9090"
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    networks:
+      - spark
+
+  node_exporter:
+    container_name: microservices_node_exporter
+    restart: always
+    image: prom/node-exporter
+    ports:
+      - '9101:9100'
+    networks:
+      - spark
+
+  grafana:
+    container_name: microservices_grafana
+    restart: always
+    image: grafana/grafana
+    ports:
+      - '3000:3000'
+    networks:
+      - spark
+
+  zipkin:
+    image: openzipkin/zipkin:latest
+    restart: always
+    container_name: microservices_zipkin
+    ports:
+      - "9411:9411"
+    networks:
+      - spark
+
+networks:
+  spark:
+    driver: bridge
+
+volumes:
+  hadoop_namenode:
+  hadoop_datanode:
+  hadoop_historyserver:

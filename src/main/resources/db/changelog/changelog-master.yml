@@ -1,0 +1,4 @@
+databaseChangeLog:
+  - include:
+      file: BA01.yml
+      relativeToChangelogFile: true
